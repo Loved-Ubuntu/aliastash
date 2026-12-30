@@ -5,6 +5,7 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/Loved-Ubuntu/aliastash/internal/shell"
 	"github.com/Loved-Ubuntu/aliastash/internal/store"
+	"github.com/Loved-Ubuntu/aliastash/internal/update"
 )
 
 type screen int
@@ -39,7 +41,9 @@ const (
 var tabNames = [tabCount]string{"Aliases", "Settings"}
 
 const (
-	actSetup = iota
+	actUpdate = iota
+	actUpdateSettings
+	actSetup
 	actTheme
 	actImportShells
 	actExport
@@ -48,6 +52,8 @@ const (
 )
 
 var settingsItems = []struct{ title, desc string }{
+	{"Update aliastash", "get the latest version (checksum-verified)"},
+	{"Update settings", "release or source build, repository, branch and source directory"},
 	{"Shell setup", ""}, // description depends on the state
 	{"Theme", ""},       // shows the current one
 	{"Import from my shells", "add the aliases bash and zsh have now"},
@@ -81,7 +87,10 @@ type Model struct {
 
 	form    *form
 	confirm *confirmDialog
-	output  struct{ title, body string }
+	output  struct {
+		title, body     string
+		running, failed bool // running: an update is busy; failed: it failed
+	}
 
 	status    string
 	statusErr bool
@@ -316,6 +325,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shellsMsg:
 		m.onShells(msg.found)
 		return m, nil
+	case updateDoneMsg:
+		m.output.running = false
+		body := msg.log
+		switch {
+		case msg.err != nil:
+			m.output.failed = true
+			body += "\nUpdate failed: " + msg.err.Error()
+		case !msg.res.UpToDate:
+			body += "\nUpdated to " + msg.res.Version + ". Restart aliastash to use the new version."
+		}
+		m.output.body = body
+		return m, nil
 	}
 	switch m.screen {
 	case screenForm:
@@ -343,6 +364,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case screenConfirm:
 		return m.updateConfirm(msg)
 	case screenOutput:
+		if m.output.running {
+			return m, nil // the update finishes first
+		}
 		if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "enter" || k.String() == "esc" || k.String() == "q") {
 			m.screen = screenMain
 		}
@@ -425,6 +449,8 @@ func (m Model) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.press("delete")
 		case "n", "N":
 			return m.press("folder")
+		case "u":
+			return m.startUpdate()
 		}
 	case tea.MouseMsg:
 		switch msg.Button {
@@ -483,7 +509,7 @@ type button struct{ id, label string }
 
 func (m Model) buttons() []button {
 	if m.tab == tabSettings {
-		return []button{{"open", "⏎ Select"}, {"quit", "q Quit"}}
+		return []button{{"open", "⏎ Select"}, {"update", "u Update"}, {"quit", "q Quit"}}
 	}
 	if _, ok := m.selectedFolder(); ok {
 		return []button{{"open", "⏎ Open/close"}, {"add", "a Add here"}, {"folder", "n New folder"}, {"edit", "e Rename"}, {"delete", "d Delete folder"}}
@@ -492,8 +518,11 @@ func (m Model) buttons() []button {
 }
 
 func (m Model) press(id string) (tea.Model, tea.Cmd) {
-	if id == "quit" {
+	switch id {
+	case "quit":
 		return m, tea.Quit
+	case "update":
+		return m.startUpdate()
 	}
 	if m.tab == tabSettings {
 		if id == "open" {
@@ -651,6 +680,68 @@ func (m *Model) folderForm(old, parent string) {
 	m.form, m.screen = f, screenForm
 }
 
+type updateDoneMsg struct {
+	log string
+	res update.Result
+	err error
+}
+
+// updateOptions are the update settings, with the defaults filled in.
+func (m Model) updateOptions() update.Options {
+	s := m.st.Settings
+	return update.Options{Method: s.UpdateMethod, RepoURL: s.RepoURL, Branch: s.Branch, SourceDir: expandHome(s.SourceDir)}
+}
+
+// startUpdate replaces aliastash with the latest version, showing what it does.
+func (m Model) startUpdate() (tea.Model, tea.Cmd) {
+	opts := m.updateOptions()
+	m.screen = screenOutput
+	m.output.title, m.output.running, m.output.failed = "Updating aliastash", true, false
+	m.output.body = "Downloading the latest release…"
+	if opts.Method == update.MethodSource {
+		m.output.body = "Pulling the source and rebuilding…"
+	}
+	return m, func() tea.Msg {
+		var buf bytes.Buffer
+		opts.Out = &buf
+		res, err := update.Run(opts)
+		if err == nil && !res.UpToDate {
+			_ = update.RefreshManual(res.Binary) // an installed manual follows the new version
+		}
+		return updateDoneMsg{log: buf.String(), res: res, err: err}
+	}
+}
+
+func (m *Model) updateSettingsForm() {
+	s := m.st.Settings
+	f := newForm("Update settings", []*field{
+		choiceField("method", "Update", "←/→ to change",
+			[]string{"Download the latest release (recommended)", "Build from source (needs git and Go)"},
+			[]string{"", update.MethodSource}, s.UpdateMethod),
+		textField("repo", "Repository", s.RepoURL, "default "+update.DefaultRepoURL),
+		textField("branch", "Branch", s.Branch, "source builds only · empty = repository default"),
+		textField("src", "Source dir", s.SourceDir, "source builds only · default "+update.DefaultSourceDir()),
+	}, func(m *Model, f *form) error {
+		n := store.Settings{UpdateMethod: f.get("method"), RepoURL: f.get("repo"), Branch: f.get("branch"), SourceDir: f.get("src")}
+		if n.UpdateMethod != update.MethodSource {
+			repo := n.RepoURL
+			if repo == "" {
+				repo = update.DefaultRepoURL
+			}
+			if _, err := update.ReleaseURL(repo); err != nil {
+				return err
+			}
+		}
+		m.st.Settings = n
+		if err := m.st.Save(); err != nil {
+			return err
+		}
+		m.setStatus("Update settings saved", false)
+		return nil
+	})
+	m.form, m.screen = f, screenForm
+}
+
 // themeForm picks the colour scheme; the whole screen previews it while choosing.
 func (m *Model) themeForm() {
 	var labels, ids []string
@@ -721,6 +812,10 @@ func (m Model) setting(i int) (tea.Model, tea.Cmd) {
 		default:
 			m.setStatus("No ~/.bashrc or ~/.zshrc to add the line to", true)
 		}
+	case actUpdate:
+		return m.startUpdate()
+	case actUpdateSettings:
+		m.updateSettingsForm()
 	case actTheme:
 		m.themeForm()
 	case actImportShells:
@@ -977,12 +1072,24 @@ func clean2(s string) string {
 
 func (m Model) outputView() string {
 	w := m.boxText(m.width)
-	lines := strings.Split(clean2(m.output.body), "\n")
+	_, frame := m.box().GetFrameSize()
+	maxLines := max(3, m.height-frame-4) // title, blank | body | blank, footer
+	lines := strings.Split(strings.TrimRight(clean2(m.output.body), "\n"), "\n")
+	if len(lines) > maxLines { // the end of a long log is what matters
+		lines = append([]string{dimStyle.Render("…")}, lines[len(lines)-maxLines+1:]...)
+	}
 	for i, l := range lines {
 		lines[i] = truncate(l, w)
 	}
-	return m.box().Render(titleStyle.Render(m.output.title) + "\n\n" + strings.Join(lines, "\n") + "\n\n" +
-		zone.Mark("output-back", buttonActiveStyle.Render("⏎ Back")))
+	title := titleStyle.Render(m.output.title)
+	if m.output.failed {
+		title = errStyle.Bold(true).Render(m.output.title + " — failed")
+	}
+	footer := zone.Mark("output-back", buttonActiveStyle.Render("⏎ Back"))
+	if m.output.running {
+		footer = dimStyle.Render("Working, please wait…")
+	}
+	return m.box().Render(title + "\n\n" + strings.Join(lines, "\n") + "\n\n" + footer)
 }
 
 func (m Model) tabBar() string {

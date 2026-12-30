@@ -11,7 +11,7 @@ import (
 )
 
 // commands are the subcommands offered after "aliastash ".
-var commands = []string{"list", "add", "rm", "setup", "import", "export", "completion", "man", "version", "help"}
+var commands = []string{"list", "add", "rm", "setup", "import", "export", "update", "completion", "man", "version", "help"}
 
 // complete returns what may come next; words is the whole command line so far,
 // ending with the word being typed. Empty lets the shell complete file names.
@@ -40,6 +40,8 @@ func complete(st *store.Store, words []string) []string {
 		all = []string{"bash", "zsh"}
 	case prev[0] == "man":
 		all = []string{"--install"}
+	case prev[0] == "update":
+		all = []string{"--source", "--release"}
 	}
 	var out []string
 	for _, c := range all {

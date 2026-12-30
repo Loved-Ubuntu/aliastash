@@ -47,7 +47,13 @@ aliastash export <file>        save all aliases to a file
 aliastash import <file>        load an export, or a file with alias lines (--replace)
 aliastash completion bash|zsh  tab completion: source <(aliastash completion bash)
 aliastash man [--install]      the manual (--install: so that `man aliastash` works)
+aliastash update [--source]    update to the latest release (or build from source)
 ```
+
+`aliastash update` (or Settings → Update aliastash, or `u`) downloads the latest
+release, checks it against the release's `SHA256SUMS`, makes sure it runs, and
+only then replaces itself; `als` keeps pointing at it. Settings → Update
+settings can make it build from the git source instead (needs `git` and Go).
 
 Keys in the list: `Enter` edit, `a` add, `C` clone, `e` edit, `d` delete, `n`
 new folder, `Ctrl+R` search, `q` quit.

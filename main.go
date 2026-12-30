@@ -20,6 +20,7 @@ import (
 	"github.com/Loved-Ubuntu/aliastash/internal/shell"
 	"github.com/Loved-Ubuntu/aliastash/internal/store"
 	"github.com/Loved-Ubuntu/aliastash/internal/ui"
+	"github.com/Loved-Ubuntu/aliastash/internal/update"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -41,6 +42,7 @@ Usage:
   aliastash export <file>        save all aliases to a file
   aliastash completion bash|zsh  print a tab completion script
   aliastash man [--install]      show the manual (--install: for "man aliastash")
+  aliastash update [--source]    update to the latest release (or build from source)
   aliastash version              print the version
 `
 
@@ -100,6 +102,8 @@ func main() {
 		fmt.Print(s)
 	case "man":
 		manCmd(args)
+	case "update":
+		updateCmd(st, args)
 	default:
 		fail(fmt.Errorf("unknown command %q (see aliastash help)", os.Args[1]))
 	}
@@ -293,23 +297,50 @@ func exportCmd(st *store.Store, args []string) {
 	fmt.Printf("Exported %d aliases to %s\n", len(st.Aliases), args[0])
 }
 
-// manPath is where man --install puts the page.
-func manPath() string {
-	base := os.Getenv("XDG_DATA_HOME")
-	if base == "" {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".local", "share")
+// updateCmd replaces aliastash with the latest release, or a fresh source build.
+func updateCmd(st *store.Store, args []string) {
+	s := st.Settings
+	opts := update.Options{Method: s.UpdateMethod, RepoURL: s.RepoURL, Branch: s.Branch, Out: os.Stdout}
+	if s.SourceDir != "" {
+		opts.SourceDir = expandHome(s.SourceDir)
 	}
-	return filepath.Join(base, "man", "man1", "aliastash.1")
+	for _, a := range args {
+		switch a {
+		case "--source":
+			opts.Method = update.MethodSource
+		case "--release":
+			opts.Method = update.MethodRelease
+		default:
+			fail(fmt.Errorf("unknown option %q (use --source or --release)", a))
+		}
+	}
+	res, err := update.Run(opts)
+	if err != nil {
+		fail(err)
+	}
+	if !res.UpToDate {
+		if err := update.RefreshManual(res.Binary); err != nil {
+			fmt.Fprintln(os.Stderr, "aliastash: could not update the manual:", err)
+		}
+	}
+}
+
+func expandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, strings.TrimPrefix(p, "~"))
+		}
+	}
+	return p
 }
 
 func manCmd(args []string) {
 	switch {
 	case len(args) == 1 && args[0] == "--install":
-		if err := store.WriteFile(manPath(), manPage, 0o644); err != nil {
+		if err := store.WriteFile(update.ManPath(), manPage, 0o644); err != nil {
 			fail(err)
 		}
-		fmt.Println("Installed the manual as", manPath(), "(read it with: man aliastash)")
+		fmt.Println("Installed the manual as", update.ManPath(), "(read it with: man aliastash)")
 		return
 	case len(args) > 0:
 		fail(errors.New("usage: aliastash man [--install]"))

@@ -247,6 +247,42 @@ func TestThemePreviewSaveCancel(t *testing.T) {
 	applyTheme("") // leave the default for other tests
 }
 
+func TestUpdateScreen(t *testing.T) {
+	m := testModel(t)
+	m.st.Settings.RepoURL = "https://example.invalid/nope" // no release URL: fails at once, no network
+	m = press(m, "u")
+	if m.screen != screenOutput || !m.output.running || !strings.Contains(m.View(), "Working, please wait") {
+		t.Fatal("update screen not shown while working")
+	}
+	if k := key(m, tea.KeyEnter); k.screen != screenOutput {
+		t.Fatal("left the update screen while it runs")
+	}
+	out, _ := m.Update(updateDoneMsg{log: "Checking…\n", err: os.ErrPermission})
+	m = out.(Model)
+	if m.output.running || !m.output.failed || !strings.Contains(m.output.body, "Update failed") {
+		t.Fatalf("after failure %+v", m.output)
+	}
+	m = key(m, tea.KeyEnter)
+	if m.screen != screenMain {
+		t.Fatal("cannot leave after the update ended")
+	}
+
+	// update settings: a release needs a GitHub repository
+	m.switchTab(tabSettings)
+	m.cursor[tabSettings] = actUpdateSettings
+	m = key(m, tea.KeyEnter)
+	m.form.field("repo").input.SetValue("https://gitlab.com/a/b")
+	m = key(m, tea.KeyCtrlS)
+	if m.screen != screenForm || !strings.Contains(m.form.err, "github.com") {
+		t.Fatalf("non-GitHub release repo accepted: %q", m.form.err)
+	}
+	m.form.field("method").cycle(1) // build from source: any repository
+	m = key(m, tea.KeyCtrlS)
+	if m.screen != screenMain || m.st.Settings.UpdateMethod != "source" || m.st.Settings.RepoURL != "https://gitlab.com/a/b" {
+		t.Fatalf("settings %+v", m.st.Settings)
+	}
+}
+
 func TestThemesAreComplete(t *testing.T) {
 	seen := map[string]bool{}
 	for _, th := range Themes {

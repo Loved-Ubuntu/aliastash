@@ -30,9 +30,18 @@ type Store struct {
 	Aliases []Alias  `json:"aliases"`
 	Folders []string `json:"folders,omitempty"` // folders that exist even while empty
 	// Theme is the colour scheme of the interface ("" for the default).
-	Theme string `json:"theme,omitempty"`
+	Theme    string   `json:"theme,omitempty"`
+	Settings Settings `json:"settings,omitzero"`
 
 	path string
+}
+
+// Settings holds how aliastash updates itself ("" means the default).
+type Settings struct {
+	UpdateMethod string `json:"update_method,omitempty"` // "release" (default) or "source"
+	RepoURL      string `json:"repo_url,omitempty"`
+	Branch       string `json:"branch,omitempty"`
+	SourceDir    string `json:"source_dir,omitempty"`
 }
 
 // Dir is where aliastash keeps its files: $XDG_CONFIG_HOME/aliastash.
