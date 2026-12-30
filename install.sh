@@ -29,7 +29,8 @@ fi
 VERSION="$(git -C "$SRC" describe --tags --always --dirty --exclude latest 2>/dev/null || echo dev)"
 mkdir -p "$BIN_DIR"
 (cd "$SRC" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$BIN_DIR/aliastash" .)
-echo "Installed $BIN_DIR/aliastash ($VERSION)"
+ln -sfn aliastash "$BIN_DIR/als" # the short name works before setup too
+echo "Installed $BIN_DIR/aliastash and als ($VERSION)"
 "$BIN_DIR/aliastash" man --install || true
 
 case ":$PATH:" in

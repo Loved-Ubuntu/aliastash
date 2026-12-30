@@ -12,6 +12,7 @@ build:
 
 install: build
 	install -Dm755 $(BINARY) $(PREFIX)/bin/$(BINARY)
+	ln -sfn $(BINARY) $(PREFIX)/bin/als
 	install -Dm644 aliastash.1 $(MANDIR)/man1/aliastash.1
 
 test:

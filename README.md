@@ -1,8 +1,9 @@
 # aliastash
 
 Your bash and zsh aliases in one place: view, add, edit, clone and delete them
-in a terminal list, or from the command line. It comes with `als` as a short
-name for itself.
+in a terminal list, or from the command line. `als` is a short name for it:
+installed next to it as a command, so it works right away, and also kept as an
+alias you can rename.
 
 - A change reaches every open shell at its next prompt: no `source ~/.bashrc`
 - Folders (also inside folders), notes and search
@@ -19,6 +20,7 @@ Download the latest build (amd64; use `aliastash-linux-arm64` on ARM):
 mkdir -p ~/.local/bin
 curl -fL -o ~/.local/bin/aliastash https://github.com/Loved-Ubuntu/aliastash/releases/download/latest/aliastash-linux-amd64
 chmod +x ~/.local/bin/aliastash
+ln -sf aliastash ~/.local/bin/als   # the short name
 aliastash setup
 ```
 
