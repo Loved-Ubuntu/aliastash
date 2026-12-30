@@ -1,0 +1,95 @@
+.\" SPDX-License-Identifier: GPL-3.0-or-later
+.\" Copyright (C) 2026 Loved-Ubuntu and aliastash contributors
+.TH ALIASTASH 1 2026-12-30 "aliastash" "User Commands"
+.nh
+.ds AD l
+.ad l
+.SH NAME
+aliastash, als \- your shell aliases in one place
+.SH SYNOPSIS
+.B aliastash
+.RI [ command ]
+.SH DESCRIPTION
+.B aliastash
+keeps your bash and zsh aliases, with folders and notes, and writes them to a
+file your shells load. Without a command it opens a list to view, add, edit,
+clone and delete them. A change reaches open shells at their next prompt.
+It comes with the alias
+.B als
+for itself.
+.SH COMMANDS
+.TP
+.B list
+Print all aliases.
+.TP
+.BI add " name command"
+Add an alias;
+.B \-\-folder
+and
+.B \-\-note
+set those,
+.B \-\-force
+replaces an alias with that name.
+.TP
+.BI rm " name" \fR...\fP
+Remove aliases.
+.TP
+.BR setup " [" \-\-remove ]
+Add one line to
+.I ~/.bashrc
+and
+.I ~/.zshrc
+that loads aliastash, or remove it again. Nothing else in them is changed.
+.TP
+.B import \-\-shells
+Add the aliases bash and zsh have now.
+.TP
+.BI import " file " \fR[\fP\-\-replace\fR]\fP
+Load an export, or a file with alias lines: add what is missing, or replace
+everything.
+.TP
+.BI export " file"
+Save all aliases to a file.
+.TP
+.BR completion " " bash | zsh
+Print a tab completion script.
+.TP
+.BR man " [" \-\-install ]
+Show this manual, or install it for
+.BR "man aliastash" .
+.TP
+.B version
+Print the version.
+.SH KEYS
+.B Enter
+edit, or open a folder,
+.B a
+add,
+.B C
+clone,
+.B e
+edit,
+.B d
+delete,
+.B n
+new folder,
+.B Ctrl+R
+search,
+.B q
+quit. In forms:
+.B Ctrl+S
+save,
+.B Esc
+cancel.
+.SH FILES
+.TP
+.I ~/.config/aliastash/aliases.json
+The aliases.
+.TP
+.I ~/.config/aliastash/aliases.sh
+The generated file the shells read; do not edit it.
+.SH SEE ALSO
+.BR bash (1),
+.BR zsh (1)
+.PP
+https://github.com/Loved\-Ubuntu/aliastash
