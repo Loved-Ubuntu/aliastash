@@ -56,6 +56,9 @@ func runRelease(o Options, exe string) (Result, error) {
 
 	fmt.Fprintf(out, "Checking %s\n", base)
 	sums, err := fetch(base+"/SHA256SUMS", maxSums)
+	if errors.Is(err, errNotFound) {
+		return res, errors.New("no release has been published there yet (GitHub builds one after each push to main): try again later, or update from source")
+	}
 	if err != nil {
 		return res, err
 	}
@@ -123,6 +126,9 @@ func runRelease(o Options, exe string) (Result, error) {
 
 var client = &http.Client{Timeout: 5 * time.Minute}
 
+// errNotFound is a 404: the release or file is not there.
+var errNotFound = errors.New("not found")
+
 func get(url string) (*http.Response, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
@@ -135,6 +141,9 @@ func get(url string) (*http.Response, error) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("download %s: %w", url, errNotFound)
+		}
 		return nil, fmt.Errorf("download %s: %s", url, resp.Status)
 	}
 	return resp, nil

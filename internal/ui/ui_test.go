@@ -262,6 +262,14 @@ func TestUpdateScreen(t *testing.T) {
 	if m.output.running || !m.output.failed || !strings.Contains(m.output.body, "Update failed") {
 		t.Fatalf("after failure %+v", m.output)
 	}
+	// a long error is shown whole, wrapped, also on a narrow screen
+	out, _ = m.Update(tea.WindowSizeMsg{Width: 50, Height: 20})
+	m = out.(Model)
+	m.output.body = "Update failed: no release has been published there yet (GitHub builds one after each push to main): try again later, or update from source"
+	plain := strings.ReplaceAll(ansi.ReplaceAllString(m.View(), ""), "│", " ") // without the box's sides
+	if v := strings.Join(strings.Fields(plain), " "); !strings.Contains(v, "or update from source") {
+		t.Fatalf("error cut off:\n%s", ansi.ReplaceAllString(m.View(), ""))
+	}
 	m = key(m, tea.KeyEnter)
 	if m.screen != screenMain {
 		t.Fatal("cannot leave after the update ended")

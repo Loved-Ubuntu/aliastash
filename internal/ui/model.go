@@ -1074,12 +1074,16 @@ func (m Model) outputView() string {
 	w := m.boxText(m.width)
 	_, frame := m.box().GetFrameSize()
 	maxLines := max(3, m.height-frame-4) // title, blank | body | blank, footer
-	lines := strings.Split(strings.TrimRight(clean2(m.output.body), "\n"), "\n")
+	// long lines wrap rather than being cut: an error must be readable in full
+	var lines []string
+	for _, l := range strings.Split(strings.TrimRight(clean2(m.output.body), "\n"), "\n") {
+		lines = append(lines, strings.Split(lipgloss.NewStyle().Width(w).Render(l), "\n")...)
+	}
 	if len(lines) > maxLines { // the end of a long log is what matters
 		lines = append([]string{dimStyle.Render("…")}, lines[len(lines)-maxLines+1:]...)
 	}
 	for i, l := range lines {
-		lines[i] = truncate(l, w)
+		lines[i] = strings.TrimRight(truncate(l, w), " ")
 	}
 	title := titleStyle.Render(m.output.title)
 	if m.output.failed {

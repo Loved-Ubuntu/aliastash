@@ -109,6 +109,18 @@ func TestReleaseChecksumMismatch(t *testing.T) {
 	}
 }
 
+// TestNoReleaseYet: before CI has published a release, the error says so plainly.
+func TestNoReleaseYet(t *testing.T) {
+	linuxRelease(t)
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	exe, _ := installed(t)
+	_, err := Run(Options{ReleaseURL: srv.URL + "/latest", Exe: exe})
+	if err == nil || !strings.Contains(err.Error(), "no release has been published") {
+		t.Fatalf("error %v", err)
+	}
+}
+
 func TestReleaseURL(t *testing.T) {
 	good := map[string]string{
 		"https://github.com/Loved-Ubuntu/aliastash.git": "https://github.com/Loved-Ubuntu/aliastash/releases/download/latest",
