@@ -211,6 +211,55 @@ func TestImportFromShellsAsks(t *testing.T) {
 	}
 }
 
+func TestThemePreviewSaveCancel(t *testing.T) {
+	m := testModel(t)
+	if currentTheme.ID != "green" {
+		t.Fatalf("default theme %q", currentTheme.ID)
+	}
+	m.switchTab(tabSettings)
+	m.cursor[tabSettings] = actTheme
+	m = key(m, tea.KeyEnter)
+	if m.screen != screenForm || m.form.title != "Theme" {
+		t.Fatal("no theme form")
+	}
+	m = key(m, tea.KeyRight) // previews the next theme at once
+	if currentTheme.ID != "purple" {
+		t.Fatalf("preview %q", currentTheme.ID)
+	}
+	m = key(m, tea.KeyEsc) // cancel goes back
+	if currentTheme.ID != "green" || m.st.Theme != "" {
+		t.Fatalf("after cancel %q / %q", currentTheme.ID, m.st.Theme)
+	}
+	m = key(m, tea.KeyEnter)
+	m = key(m, tea.KeyRight)
+	m = key(m, tea.KeyRight)
+	m = key(m, tea.KeyEnter) // keep blue
+	if currentTheme.ID != "blue" || m.st.Theme != "blue" {
+		t.Fatalf("saved %q / %q", currentTheme.ID, m.st.Theme)
+	}
+	if rows := rowTexts(m); !strings.Contains(rows[actTheme], "now Blue") {
+		t.Fatalf("settings row %q", rows[actTheme])
+	}
+	reloaded, _ := store.Load()
+	if reloaded.Theme != "blue" {
+		t.Fatal("theme not saved")
+	}
+	applyTheme("") // leave the default for other tests
+}
+
+func TestThemesAreComplete(t *testing.T) {
+	seen := map[string]bool{}
+	for _, th := range Themes {
+		if th.ID == "" || th.Label == "" || th.Accent == "" || th.Fill == "" || th.Select == "" || th.OnFill == "" || seen[th.ID] {
+			t.Errorf("theme %+v", th)
+		}
+		seen[th.ID] = true
+	}
+	if ThemeByID("nope").ID != Themes[0].ID {
+		t.Error("unknown theme does not fall back to the default")
+	}
+}
+
 var ansi = regexp.MustCompile("\x1b\\[[0-9;?]*[a-zA-Z]")
 
 func TestFitsSmallTerminals(t *testing.T) {

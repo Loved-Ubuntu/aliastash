@@ -11,6 +11,7 @@ alias you can rename.
 - Imports the aliases your shells already have, and moves them to another
   computer with export and import
 - Your startup files get one line, and nothing else in them is ever changed
+- Colour themes (Settings → Theme), the same as Warp's, previewed as you pick
 
 ## Install
 

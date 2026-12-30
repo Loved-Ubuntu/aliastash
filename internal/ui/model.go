@@ -40,6 +40,7 @@ var tabNames = [tabCount]string{"Aliases", "Settings"}
 
 const (
 	actSetup = iota
+	actTheme
 	actImportShells
 	actExport
 	actImport
@@ -48,6 +49,7 @@ const (
 
 var settingsItems = []struct{ title, desc string }{
 	{"Shell setup", ""}, // description depends on the state
+	{"Theme", ""},       // shows the current one
 	{"Import from my shells", "add the aliases bash and zsh have now"},
 	{"Export aliases", "save them to a file, to move them to another computer"},
 	{"Import a file", "an aliastash export, or a file with alias lines"},
@@ -93,6 +95,7 @@ func New(st *store.Store, version string) Model {
 	si.Prompt = ""
 	si.Placeholder = "name, command, folder, note…"
 	si.CharLimit = 100
+	applyTheme(st.Theme)
 	m := Model{st: st, version: version, search: si, opened: map[string]bool{}}
 	if !m.hooked() {
 		m.setStatus("Not active in your shell yet: Settings → Shell setup", false)
@@ -318,8 +321,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case screenForm:
 		res, cmd := m.form.update(msg)
 		switch res {
+		case formContinue:
+			if m.form.onChange != nil {
+				m.form.onChange(m.form)
+			}
 		case formCancel:
+			f := m.form
 			m.form, m.screen = nil, screenMain
+			if f.onCancel != nil {
+				f.onCancel(&m)
+			}
 		case formSave:
 			if err := m.form.onSave(&m, m.form); err != nil {
 				m.form.err = err.Error()
@@ -640,6 +651,30 @@ func (m *Model) folderForm(old, parent string) {
 	m.form, m.screen = f, screenForm
 }
 
+// themeForm picks the colour scheme; the whole screen previews it while choosing.
+func (m *Model) themeForm() {
+	var labels, ids []string
+	for _, t := range Themes {
+		labels = append(labels, t.Label)
+		ids = append(ids, t.ID)
+	}
+	saved := m.st.Theme
+	f := newForm("Theme", []*field{
+		choiceField("theme", "Colour", "←/→ to preview · enter to keep · esc to cancel", labels, ids, currentTheme.ID),
+	}, func(m *Model, f *form) error {
+		m.st.Theme = f.get("theme")
+		applyTheme(m.st.Theme)
+		if err := m.st.Save(); err != nil {
+			return err
+		}
+		m.setStatus("Theme: "+currentTheme.Label, false)
+		return nil
+	})
+	f.onChange = func(f *form) { applyTheme(f.get("theme")) }
+	f.onCancel = func(m *Model) { applyTheme(saved) }
+	m.form, m.screen = f, screenForm
+}
+
 // pathForm asks for a file, for export and import.
 func (m *Model) pathForm(title, path string, fields []*field, onSave func(m *Model, f *form) error) {
 	all := append([]*field{textField("path", "File", path, "a path; ~ is your home directory")}, fields...)
@@ -686,6 +721,8 @@ func (m Model) setting(i int) (tea.Model, tea.Cmd) {
 		default:
 			m.setStatus("No ~/.bashrc or ~/.zshrc to add the line to", true)
 		}
+	case actTheme:
+		m.themeForm()
 	case actImportShells:
 		m.setStatus("Asking bash and zsh for their aliases…", false)
 		return m, func() tea.Msg { return shellsMsg{found: shell.FromShells()} }
@@ -1028,11 +1065,14 @@ func (m Model) rows() ([]rowText, string, string) {
 		for _, r := range list {
 			si := settingsItems[r.idx]
 			desc := si.desc
-			if r.idx == actSetup {
+			switch r.idx {
+			case actSetup:
 				desc = "not active yet: enter adds one line to ~/.bashrc and ~/.zshrc"
 				if m.hooked() {
 					desc = "active: your shells load aliastash · enter removes the line"
 				}
+			case actTheme:
+				desc = "colour scheme · now " + currentTheme.Label
 			}
 			out = append(out, rowText{text: cols(si.title, 24, desc, max(10, m.width-26))})
 		}

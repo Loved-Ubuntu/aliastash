@@ -75,7 +75,11 @@ type form struct {
 	err     string
 	onSave  func(m *Model, f *form) error // gets the live model: Bubble Tea passes models by value
 	preview func(f *form) string          // drawn under the fields, redrawn on every edit
-	width   int                           // room for text inside the form, set while drawing
+	// onChange runs after every edit (the theme form previews with it);
+	// onCancel runs when the form is cancelled.
+	onChange func(f *form)
+	onCancel func(m *Model)
+	width    int // room for text inside the form, set while drawing
 }
 
 func newForm(title string, fields []*field, onSave func(m *Model, f *form) error) *form {

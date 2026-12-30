@@ -29,6 +29,8 @@ type Alias struct {
 type Store struct {
 	Aliases []Alias  `json:"aliases"`
 	Folders []string `json:"folders,omitempty"` // folders that exist even while empty
+	// Theme is the colour scheme of the interface ("" for the default).
+	Theme string `json:"theme,omitempty"`
 
 	path string
 }
