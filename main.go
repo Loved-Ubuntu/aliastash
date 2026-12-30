@@ -340,7 +340,12 @@ func manCmd(args []string) {
 		if err := store.WriteFile(update.ManPath(), manPage, 0o644); err != nil {
 			fail(err)
 		}
-		fmt.Println("Installed the manual as", update.ManPath(), "(read it with: man aliastash)")
+		// man als: a page that points at aliastash(1), as man pages do for a second name
+		als := filepath.Join(filepath.Dir(update.ManPath()), "als.1")
+		if err := store.WriteFile(als, []byte(".so man1/aliastash.1\n"), 0o644); err != nil {
+			fail(err)
+		}
+		fmt.Println("Installed the manual as", update.ManPath(), "(read it with: man aliastash, or man als)")
 		return
 	case len(args) > 0:
 		fail(errors.New("usage: aliastash man [--install]"))
