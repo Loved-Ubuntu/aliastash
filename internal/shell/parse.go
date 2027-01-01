@@ -125,19 +125,25 @@ func unquote(s string) (string, int, error) {
 }
 
 // fromShell asks a shell for its aliases, as an interactive shell has them
-// (so its startup files are read). aliastash's own aliases are left out.
-var fromShell = func(shell string) (string, error) {
+// (so its startup files are read), or, with bare, the aliases the shell has
+// of itself without any startup file. aliastash's own aliases are left out.
+var fromShell = func(shell string, bare bool) (string, error) {
 	path, err := exec.LookPath(shell)
 	if err != nil {
 		return "", errors.New("not installed: skipped")
 	}
-	list := "alias -p"
-	if shell == "zsh" {
-		list = "alias -L"
+	args := []string{"-i", "-c", "alias -p"}
+	switch {
+	case shell == "zsh" && bare:
+		args = []string{"-f", "-c", "alias -L"} // zsh defines run-help and which-command itself
+	case shell == "zsh":
+		args = []string{"-i", "-c", "alias -L"}
+	case bare:
+		args = []string{"--norc", "--noprofile", "-c", "alias -p"}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "-i", "-c", list)
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = append(os.Environ(), "ALIASTASH_NO_LOAD=1")
 	cmd.Stdin = nil
 	var out bytes.Buffer
@@ -157,14 +163,28 @@ type Found struct {
 	Err     error // the shell is missing or would not run
 }
 
-// FromShells reads the aliases bash and zsh have now.
+// FromShells reads the aliases bash and zsh have now, leaving out those a
+// shell has of itself (such as zsh's run-help): only what the user set up counts.
 func FromShells() []Found {
 	var out []Found
 	for _, sh := range []string{"bash", "zsh"} {
-		text, err := fromShell(sh)
+		text, err := fromShell(sh, false)
 		f := Found{Shell: sh, Err: err}
 		if err == nil {
-			f.Aliases, f.Bad = ParseLines(text)
+			builtin := map[string]bool{}
+			if bare, err := fromShell(sh, true); err == nil {
+				defaults, _ := ParseLines(bare)
+				for _, a := range defaults {
+					builtin[a.Name+"\x00"+a.Command] = true
+				}
+			}
+			all, bad := ParseLines(text)
+			for _, a := range all {
+				if !builtin[a.Name+"\x00"+a.Command] {
+					f.Aliases = append(f.Aliases, a)
+				}
+			}
+			f.Bad = bad
 		}
 		out = append(out, f)
 	}

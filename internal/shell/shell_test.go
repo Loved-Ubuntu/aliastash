@@ -4,6 +4,7 @@
 package shell
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,19 +78,28 @@ func TestRoundTrip(t *testing.T) {
 			if len(bad) > 0 {
 				t.Fatalf("unreadable: %q", bad)
 			}
+			// a shell may have aliases of its own (zsh: run-help, which-command)
+			builtin, _ := ParseLines(run(t, sh, list))
+			own := map[string]bool{}
+			for _, a := range builtin {
+				own[a.Name+"\x00"+a.Command] = true
+			}
 			want := map[string]string{}
 			for _, a := range tricky {
 				want[a.Name] = a.Command
 			}
 			have := map[string]string{}
 			for _, a := range got {
-				have[a.Name] = a.Command
+				if !own[a.Name+"\x00"+a.Command] {
+					have[a.Name] = a.Command
+				}
 			}
 			if !reflect.DeepEqual(have, want) {
 				t.Fatalf("%s has\n%q\nwant\n%q\n(raw: %s)", sh, have, want, out)
 			}
-			// and the alias runs as typed
-			if out := run(t, sh, "shopt -s expand_aliases 2>/dev/null; . "+Quote(AliasesFile())+"\nq1"); out != "single\ndouble\n" {
+			// and the alias runs as typed (eval: zsh reads a whole -c script
+			// before running it, so an alias is only seen in code read later)
+			if out := run(t, sh, "shopt -s expand_aliases 2>/dev/null; . "+Quote(AliasesFile())+"\neval q1"); out != "single\ndouble\n" {
 				t.Fatalf("q1 printed %q", out)
 			}
 		})
@@ -99,26 +109,36 @@ func TestRoundTrip(t *testing.T) {
 // TestReload: init.sh picks up a change before the next prompt, and an alias
 // deleted in aliastash disappears from the open shell.
 func TestReload(t *testing.T) {
-	need(t, "bash")
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := Write([]store.Alias{{Name: "old", Command: "echo old"}, {Name: "keep", Command: "echo keep"}}); err != nil {
-		t.Fatal(err)
+	// what the shell runs before a prompt: bash's PROMPT_COMMAND, zsh's precmd hooks
+	prompt := map[string]string{
+		"bash": `eval "$PROMPT_COMMAND"`,
+		"zsh":  `for f in $precmd_functions; do $f; done`,
 	}
-	// a stand-in for "the user saved in aliastash" between two prompts
-	exe, _ := os.Executable()
-	script := `. ` + Quote(InitFile()) + `
+	for _, sh := range []string{"bash", "zsh"} {
+		t.Run(sh, func(t *testing.T) {
+			need(t, sh)
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			if err := Write([]store.Alias{{Name: "old", Command: "echo old"}, {Name: "keep", Command: "echo keep"}}); err != nil {
+				t.Fatal(err)
+			}
+			// a stand-in for "the user saved in aliastash" between two prompts
+			exe, _ := os.Executable()
+			script := `. ` + Quote(InitFile()) + `
 alias old >/dev/null && echo "start: old"
 ALIASTASH_TEST_WRITE=1 ` + Quote(exe) + ` -test.run=TestHelperWrite >/dev/null
-eval "$PROMPT_COMMAND"
+` + prompt[sh] + `
 alias old >/dev/null 2>&1 || echo "after: old gone"
 alias new
 alias keep
 `
-	out := run(t, "bash", script)
-	for _, want := range []string{"start: old", "after: old gone", "alias new='echo new'", "alias keep='echo keep'"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("missing %q in:\n%s", want, out)
-		}
+			out := run(t, sh, script)
+			// bash prints "alias new='echo new'", zsh "new='echo new'"
+			for _, want := range []string{"start: old", "after: old gone", "new='echo new'", "keep='echo keep'"} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("missing %q in:\n%s", want, out)
+				}
+			}
+		})
 	}
 }
 
@@ -182,6 +202,33 @@ alias c='clear' # a comment`
 	// "-" is not a name aliastash accepts, -g is a zsh global alias, and the broken one is broken
 	if len(bad) != 3 {
 		t.Fatalf("bad %q", bad)
+	}
+}
+
+// TestFromShellsSkipsShellDefaults: aliases a shell has of itself, such as
+// zsh's run-help, are not imported; one the user changed is.
+func TestFromShellsSkipsShellDefaults(t *testing.T) {
+	old := fromShell
+	t.Cleanup(func() { fromShell = old })
+	fromShell = func(shell string, bare bool) (string, error) {
+		switch {
+		case shell == "bash":
+			return "", errors.New("not installed: skipped")
+		case bare:
+			return "alias run-help=man\nalias which-command=whence\n", nil
+		}
+		return "alias gs='git status'\nalias run-help=man\nalias which-command='type -a'\n", nil
+	}
+	found := FromShells()
+	var zsh Found
+	for _, f := range found {
+		if f.Shell == "zsh" {
+			zsh = f
+		}
+	}
+	want := []store.Alias{{Name: "gs", Command: "git status"}, {Name: "which-command", Command: "type -a"}}
+	if !reflect.DeepEqual(zsh.Aliases, want) {
+		t.Fatalf("imported %q, want %q", zsh.Aliases, want)
 	}
 }
 
