@@ -185,6 +185,18 @@ func addCmd(st *store.Store, args []string) {
 	if p, err := exec.LookPath(a.Name); err == nil {
 		fmt.Println("Note: it hides the command", p)
 	}
+	warnNotSetUp()
+}
+
+// warnNotSetUp says so when no startup file loads aliastash: the aliases
+// are saved, but no shell has them yet.
+func warnNotSetUp() {
+	for _, p := range shell.Startup() {
+		if shell.Hooked(p) {
+			return
+		}
+	}
+	fmt.Println("Note: your shells do not load aliastash yet, so the alias does not work there: run aliastash setup")
 }
 
 func rmCmd(st *store.Store, args []string) {

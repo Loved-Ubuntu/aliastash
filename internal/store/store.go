@@ -42,6 +42,8 @@ type Settings struct {
 	RepoURL      string `json:"repo_url,omitempty"`
 	Branch       string `json:"branch,omitempty"`
 	SourceDir    string `json:"source_dir,omitempty"`
+	// NoSetupPrompt: the user said no to setting up the shells when aliastash opened.
+	NoSetupPrompt bool `json:"no_setup_prompt,omitempty"`
 }
 
 // Dir is where aliastash keeps its files: $XDG_CONFIG_HOME/aliastash.

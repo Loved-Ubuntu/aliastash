@@ -176,7 +176,7 @@ func TestSetupFromSettings(t *testing.T) {
 	m.switchTab(tabSettings)
 	m.cursor[tabSettings] = actSetup
 	m = key(m, tea.KeyEnter)
-	if !shell.Hooked(bashrc) || !strings.Contains(m.status, "Added one line") {
+	if !shell.Hooked(bashrc) || !strings.Contains(m.status, "Set up:") {
 		t.Fatalf("setup: %q", m.status)
 	}
 	if _, err := os.Stat(shell.InitFile()); err != nil {
@@ -189,6 +189,40 @@ func TestSetupFromSettings(t *testing.T) {
 	m = press(m, "y")
 	if shell.Hooked(bashrc) {
 		t.Fatal("not removed")
+	}
+}
+
+// TestAsksForSetupOnOpen: with a startup file that does not load aliastash,
+// opening it asks to set up; yes does, no is remembered.
+func TestAsksForSetupOnOpen(t *testing.T) {
+	m := testModel(t) // no ~/.bashrc: nothing to ask
+	if m.screen != screenMain {
+		t.Fatal("asked without a startup file")
+	}
+	bashrc := filepath.Join(os.Getenv("HOME"), ".bashrc")
+	os.WriteFile(bashrc, []byte("# mine\n"), 0o644)
+
+	m = New(m.st, "test")
+	if m.screen != screenConfirm || !m.confirm.yes || !strings.Contains(m.confirm.message, "~/.bashrc") {
+		t.Fatalf("no setup question: screen %d %+v", m.screen, m.confirm)
+	}
+	m = key(m, tea.KeyEnter) // yes
+	if !shell.Hooked(bashrc) || !strings.Contains(m.status, "new terminals have your aliases") {
+		t.Fatalf("not set up: %q", m.status)
+	}
+	if m = New(m.st, "test"); m.screen != screenMain {
+		t.Fatal("asked again after setup")
+	}
+
+	// no is remembered
+	shell.Unsetup()
+	m = New(m.st, "test")
+	m = press(m, "n")
+	if shell.Hooked(bashrc) || !m.st.Settings.NoSetupPrompt {
+		t.Fatal("no was not respected")
+	}
+	if m = New(m.st, "test"); m.screen != screenMain {
+		t.Fatal("asked again after no")
 	}
 }
 

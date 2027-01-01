@@ -66,6 +66,7 @@ type confirmDialog struct {
 	message string
 	yes     bool
 	onYes   func(m *Model) tea.Cmd
+	onNo    func(m *Model) // optional
 }
 
 // Model is the root Bubble Tea model.
@@ -108,8 +109,62 @@ func New(st *store.Store, version string) Model {
 	m := Model{st: st, version: version, search: si, opened: map[string]bool{}}
 	if !m.hooked() {
 		m.setStatus("Not active in your shell yet: Settings → Shell setup", false)
+		m.askSetup()
 	}
 	return m
+}
+
+// askSetup offers, when aliastash opens, to add the startup line: without
+// it no shell has the aliases. It asks until the answer is no.
+func (m *Model) askSetup() {
+	if m.st.Settings.NoSetupPrompt {
+		return
+	}
+	var files []string
+	for _, p := range shell.Startup() {
+		if _, err := os.Stat(p); err == nil {
+			files = append(files, homeShort(p))
+		}
+	}
+	if len(files) == 0 {
+		return // no startup file to add the line to
+	}
+	m.confirm = &confirmDialog{
+		message: "Your shells do not load aliastash yet, so your aliases do not work there.\n\n" +
+			"Add one line to " + strings.Join(files, " and ") + " that loads them?\nNothing else in it is changed; Settings → Shell setup removes it again.",
+		yes:   true,
+		onYes: func(m *Model) tea.Cmd { m.setup(); return nil },
+		onNo: func(m *Model) {
+			m.st.Settings.NoSetupPrompt = true
+			_ = m.st.Save()
+			m.setStatus("Not set up: Settings → Shell setup does it later", false)
+		},
+	}
+	m.screen = screenConfirm
+}
+
+// setup adds the startup line, so new shells have the aliases.
+func (m *Model) setup() {
+	if !m.save() { // the files the line reads must exist
+		return
+	}
+	r, err := shell.Setup()
+	switch {
+	case err != nil:
+		m.setStatus(err.Error(), true)
+	case len(r.Added) > 0:
+		m.setStatus("Set up: new terminals have your aliases; in an open one, run: . "+homeShort(shell.InitFile()), false)
+	default:
+		m.setStatus("No ~/.bashrc or ~/.zshrc to add the line to", true)
+	}
+}
+
+// homeShort writes a path under the home directory with ~.
+func homeShort(p string) string {
+	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home+"/") {
+		return "~" + strings.TrimPrefix(p, home)
+	}
+	return p
 }
 
 // Run starts the interface.
@@ -800,18 +855,7 @@ func (m Model) setting(i int) (tea.Model, tea.Cmd) {
 			m.screen = screenConfirm
 			return m, nil
 		}
-		if !m.save() { // the files the line reads must exist
-			return m, nil
-		}
-		r, err := shell.Setup()
-		switch {
-		case err != nil:
-			m.setStatus(err.Error(), true)
-		case len(r.Added) > 0:
-			m.setStatus("Added one line to "+strings.Join(r.Added, ", ")+": new shells have your aliases, open shells after running it once", false)
-		default:
-			m.setStatus("No ~/.bashrc or ~/.zshrc to add the line to", true)
-		}
+		m.setup()
 	case actUpdate:
 		return m.startUpdate()
 	case actUpdateSettings:
@@ -986,6 +1030,8 @@ func (m Model) updateConfirm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		if yes {
 			cmd = c.onYes(&m)
+		} else if c.onNo != nil {
+			c.onNo(&m)
 		}
 		m.clampCursor()
 		return m, cmd
